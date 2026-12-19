@@ -1,7 +1,9 @@
 # Weather-Aware Truck Routing
 
 Helps a truck driver pick the safest route from weather, load weight and travel time.
-React + TypeScript frontend (in progress), Django + DRF backend.
+React + TypeScript frontend (Vite, Material UI, MapLibre via react-map-gl, deck.gl), Django + DRF backend.
+
+![Routes, checkpoints and the weather heatmap](docs/screenshots/4-heatmap.png)
 
 ## Backend setup
 
@@ -17,7 +19,20 @@ python manage.py runserver
 python -m pytest                # all tests, no network needed
 ```
 
-### Deployment note
+## Frontend setup
+
+Requires Node 20+.
+
+```bash
+cd frontend
+npm install
+npm run dev        # http://localhost:5173, proxies /api to the backend on port 8000
+npm run build      # production build in dist/
+```
+
+In production set `VITE_API_URL` to the backend's URL (see `frontend/.env.example`).
+
+## Deployment note
 
 Run gunicorn with a single worker and several threads:
 
@@ -144,6 +159,34 @@ Decisions the specification does not cover:
     the departure it reports. Different departures still share the per-point weather cache, but each makes one
     TomTom routing call, because traffic-aware travel times depend on the departure.
 17. **Times in the response use the departure's UTC offset**, so ETAs read naturally for the driver.
+18. **Planning progress steps follow typical timings.** `/api/plan` is one request, so the steps (finding routes,
+    getting weather, scoring) advance at about 4.5 s and 7.5 s, matching where the measured time goes; the last
+    step waits for the response.
+19. **Heatmap colours are risk levels.** The heatmap uses mean aggregation with a colour domain of 0 to 5 split into
+    five bands, so a point's colour is the level of its score. Low is a faint tint, so calm weather still shows the
+    corridor without hiding the map. The blend radius is 2.5 grid cells at every zoom.
+20. **Heatmap weights texture is 512 px** (deck.gl's default is 2048). Every new frame re-renders this texture; at
+    2048 px dragging the slider ran at 33 fps on an Intel UHD 630, at 512 px it holds 60 fps (see Performance).
+21. **Basemap:** OpenFreeMap's Positron style (free, no key). MapLibre 6's worker is bundled by Vite and registered
+    with `setWorkerUrl`, because MapLibre otherwise looks for a worker file the bundler does not emit.
+22. **Times are shown in the browser's time zone**, which is also the zone the departure is entered in.
+
+## Performance
+
+The heatmap slider and play button only select one of the 49 frames already in memory. All frames are turned into
+typed arrays once per plan, route and checkpoint layers are built once per plan (`useMemo` on the plan), and moving
+the slider replaces only the heatmap layer.
+
+Measured in Microsoft Edge (headless, Intel UHD Graphics 630, 1440 x 900) while dragging the slider across all
+49 hours and back, Denver to Salt Lake City, three routes, 286 heatmap points:
+
+| | Frames | FPS | Median frame | 95th pct | Worst | Frames > 20 ms | Long tasks | API calls |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Idle (reference) | 179 | 59.9 | 16.7 ms | 16.8 ms | 16.9 ms | 0 | 0 | 0 |
+| Dragging, 4 runs | 1,956 | 59.9 | 16.7 ms | 16.8 ms | 17.0 ms | 0 | 0 | 0 |
+
+During the drag the largest WebGL buffer upload was 1 KB (the heatmap weights), which confirms the route layers
+(thousands of vertices) were not updated.
 
 ## Limits
 

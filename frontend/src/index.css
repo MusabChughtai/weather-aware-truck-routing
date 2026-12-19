@@ -1,0 +1,11 @@
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+/* deck.gl draws on a canvas above the map; keep popups above it. */
+.maplibregl-popup {
+  z-index: 4;
+}
