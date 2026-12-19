@@ -15,7 +15,8 @@
   <img alt="Django" src="https://img.shields.io/badge/Django-6.1-092E20?logo=django&logoColor=white">
   <img alt="React" src="https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black">
   <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white">
-  <img alt="Tests" src="https://img.shields.io/badge/tests-892%20passing-2E7D32">
+  <img alt="Backend tests" src="https://img.shields.io/badge/backend%20tests-892%20passing-2E7D32">
+  <img alt="Frontend tests" src="https://img.shields.io/badge/frontend%20tests-23%20passing-2E7D32">
 </p>
 
 <p align="center">
@@ -144,7 +145,9 @@ frontend/                      Vite + React 19 + TypeScript (strict) + Material 
     ├── App.tsx                Page layout, request state, hovered and selected route
     ├── components/            Form with examples, progress steps, route cards, server wake-up
     ├── map/                   MapLibre map + deck.gl layers, heatmap frames, slider, legend, popup
-    └── api/                   Typed API client
+    ├── api/                   Typed API client
+    ├── test/                  Test setup and a small plan fixture (from docs/samples)
+    └── **/*.test.ts(x)        Vitest tests next to the code they cover
 
 docs/                          Brief, logo, sample responses, screenshots
 docker-compose.yml             Local run of both services with Docker (backend/Dockerfile, frontend/Dockerfile)
@@ -157,7 +160,7 @@ frontend/vercel.json           Vercel build settings
 ### Requirements
 
 - Python 3.12
-- Node 20.19+ or 22.12+
+- Node 20.19+ or 22.12+ (the frontend tests need Node 22.13+)
 - A TomTom API key (the free tier is enough). Open-Meteo and OpenFreeMap need no key.
 
 ### Run
@@ -218,6 +221,7 @@ Frontend (see [`frontend/.env.example`](frontend/.env.example)):
 
 ```bash
 cd backend && python -m pytest                              # 892 tests, about 10 s, no network
+cd frontend && npm test                                     # 23 tests, Vitest + Testing Library in jsdom
 cd frontend && npx tsc -b && npm run lint && npm run build
 ```
 
@@ -239,6 +243,12 @@ cd frontend && npx tsc -b && npm run lint && npm run build
   - validation errors;
   - time zones;
   - the 429 retry and the "busy" error.
+- **Frontend tests** (`frontend/src/**/*.test.ts(x)`) render the components around the map with a small fixture shaped like [`docs/samples/plan-denver-slc.json`](docs/samples/plan-denver-slc.json). The MapLibre/deck.gl canvas itself is not rendered in jsdom. They cover:
+  - route cards: distance, drive time, arrival, miles per level, average risk, the Recommended and No Travel badges, ranking order and the reason;
+  - the legend: five levels and "No forecast";
+  - the heatmap slider and play button: they change the hour and time label with no network request (`fetch` and `XMLHttpRequest` are spied on);
+  - the checkpoint popup: ETA, forecast hour, wind, rain and snow, and the "Why" rule;
+  - duration, miles and time-zone formatting.
 
 ## API
 
@@ -465,6 +475,7 @@ Every push to `main` redeploys whichever service's folder changed.
 | [django-cors-headers](https://github.com/adamchainz/django-cors-headers), [requests](https://requests.readthedocs.io/), [python-dotenv](https://github.com/theskumar/python-dotenv) | CORS, outside APIs, local settings |
 | [gunicorn](https://gunicorn.org/) | Production server (1 worker, 4 threads) |
 | [pytest](https://pytest.org/) | Backend tests |
+| [Vitest](https://vitest.dev/) + [Testing Library](https://testing-library.com/) | Frontend tests |
 | [React](https://react.dev/) 19 + [TypeScript](https://www.typescriptlang.org/) (strict) + [Vite](https://vite.dev/) 8 | Frontend app and build |
 | [Material UI](https://mui.com/) 9 | Form, cards, slider, alerts |
 | [MapLibre GL JS](https://maplibre.org/) 6 + [react-map-gl](https://visgl.github.io/react-map-gl/) 8 | Basemap and map controls |
