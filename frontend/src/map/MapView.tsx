@@ -10,6 +10,8 @@ import type { PlanResponse } from '../api/types'
 import CheckpointPopup from './CheckpointPopup'
 import HeatmapControls from './HeatmapControls'
 import Legend from './Legend'
+import { formatMiles } from '../format'
+import { LEVEL_LABELS, NO_FORECAST_LABEL } from '../risk'
 import {
   buildHeatmapFrames,
   buildHeatmapLayer,
@@ -18,11 +20,23 @@ import {
   gridStepDegrees,
   heatmapRadiusPixels,
   type CheckpointDatum,
+  type SegmentDatum,
 } from './layers'
 
 // MapLibre 6 loads its tile worker from a file next to its own module, which the bundler
 // does not emit; point it at the worker Vite builds instead.
 setWorkerUrl(maplibreWorkerUrl)
+
+const TOOLTIP_STYLE = {
+  background: 'rgba(33, 33, 33, 0.92)',
+  color: '#fff',
+  fontFamily: 'Roboto, Arial, sans-serif',
+  fontSize: '12px',
+  lineHeight: '1.4',
+  padding: '6px 8px',
+  borderRadius: '4px',
+  whiteSpace: 'pre',
+}
 
 const MAP_STYLE = 'https://tiles.openfreemap.org/styles/positron'
 const INITIAL_VIEW = { longitude: -97, latitude: 39, zoom: 3.4 }
@@ -52,9 +66,18 @@ interface Props {
   highlightRouteId: string | null
   /** Route the map is fitted to; null fits all routes. */
   selectedRouteId: string | null
+  /** The route under the mouse on the map, or null. */
+  onHoverRoute: (routeId: string | null) => void
+  /** A route line was clicked (selects it, or shows all routes if it was already selected). */
+  onSelectRoute: (routeId: string) => void
 }
 
-export default function MapView({ plan, highlightRouteId, selectedRouteId }: Props) {
+const isCheckpoint = (object: unknown): object is CheckpointDatum =>
+  typeof object === 'object' && object !== null && 'checkpoint' in object
+const isSegment = (object: unknown): object is SegmentDatum =>
+  typeof object === 'object' && object !== null && 'path' in object
+
+export default function MapView({ plan, highlightRouteId, selectedRouteId, onHoverRoute, onSelectRoute }: Props) {
   const mapRef = useRef<MapRef>(null)
   const [popup, setPopup] = useState<CheckpointDatum | null>(null)
   const [zoom, setZoom] = useState(INITIAL_VIEW.zoom)
@@ -96,12 +119,46 @@ export default function MapView({ plan, highlightRouteId, selectedRouteId }: Pro
   // Fit on a new plan or selection, and once the map loads (the plan can arrive before the map chunk does).
   useEffect(fitRoutes, [fitRoutes])
 
-  const onClick = useCallback((info: PickingInfo) => {
-    setPopup((info.object as CheckpointDatum | undefined) ?? null)
-  }, [])
-  const getCursor = useCallback(
-    ({ isHovering }: { isHovering: boolean }) => (isHovering ? 'pointer' : 'grab'),
-    [],
+  // A checkpoint opens its popup; a route line selects the route.
+  const onClick = useCallback(
+    (info: PickingInfo) => {
+      if (isCheckpoint(info.object)) {
+        setPopup(info.object)
+        return
+      }
+      setPopup(null)
+      if (isSegment(info.object)) onSelectRoute(info.object.routeId)
+    },
+    [onSelectRoute],
+  )
+  // deck.gl draws over the map but MapLibre's canvas receives the mouse, so the cursor is set there.
+  // Hovering a route line or one of its checkpoints highlights that route, like hovering its card.
+  const onHover = useCallback(
+    (info: PickingInfo) => {
+      const canvas = mapRef.current?.getCanvas()
+      if (canvas) canvas.style.cursor = info.object ? 'pointer' : ''
+      const object = info.object as CheckpointDatum | SegmentDatum | undefined
+      onHoverRoute(object?.routeId ?? null)
+    },
+    [onHoverRoute],
+  )
+  const getTooltip = useCallback(
+    (info: PickingInfo) => {
+      if (isCheckpoint(info.object)) {
+        const { checkpoint: c, routeName } = info.object
+        const level = c.level ? LEVEL_LABELS[c.level] : NO_FORECAST_LABEL
+        return {
+          text: `${routeName} · ${formatMiles(c.mile)} · ${level}\nClick for the weather details`,
+          style: TOOLTIP_STYLE,
+        }
+      }
+      if (isSegment(info.object)) {
+        const action = info.object.routeId === selectedRouteId ? 'show all routes' : 'zoom to this route'
+        return { text: `${info.object.routeName}\nClick to ${action}`, style: TOOLTIP_STYLE }
+      }
+      return null
+    },
+    [selectedRouteId],
   )
 
   return (
@@ -115,7 +172,13 @@ export default function MapView({ plan, highlightRouteId, selectedRouteId }: Pro
         style={{ width: '100%', height: '100%' }}
         attributionControl={{ compact: true }}
       >
-        <DeckOverlay layers={layers} onClick={onClick} getCursor={getCursor} />
+        <DeckOverlay
+          layers={layers}
+          onClick={onClick}
+          onHover={onHover}
+          getTooltip={getTooltip}
+          pickingRadius={6}
+        />
         <NavigationControl position="top-left" showCompass={false} />
         {popup && (
           <Popup

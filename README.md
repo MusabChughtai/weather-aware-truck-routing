@@ -19,7 +19,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/4-heatmap.png" alt="Three Chicago to Denver routes with numbered labels, checkpoints and the 48-hour heatmap" width="860">
+  <img src="docs/screenshots/4-heatmap.png" alt="Denver to Salt Lake City: the recommended southern route avoids a Severe and No Travel wind band over Wyoming, shown on the 48-hour heatmap" width="860">
 </p>
 
 ## Live demo
@@ -71,7 +71,8 @@ Click one of the two example trips under the form to see a full plan in a few se
 
 ### Map and route identity
 - **Route lines coloured by risk**, with numbered badges (1, 2, 3) that match the cards.
-- **Hover a card** to highlight its route and dim the others. **Click** it to zoom to that route; click again to show all routes.
+- **Hover a card or a route line** to highlight that route and dim the others. **Click** either to zoom to that route; click again to show all routes. On desktop, the selected route's card scrolls into view.
+- **Clickable checkpoints:** the cursor turns into a pointer over a dot, a tooltip names the route, mile and level, and a click opens the weather details.
 - **Legend**, checkpoint popups and a free OpenFreeMap basemap.
 
 ### 48-hour risk heatmap
@@ -91,11 +92,12 @@ Click one of the two example trips under the form to see a full plan in a few se
 
 | | |
 |:---:|:---:|
-| <img src="docs/screenshots/3-routes.png" width="420"><br>Ranked routes with the recommendation | <img src="docs/screenshots/8-hover-highlight.png" width="420"><br>Hover a card: its route is highlighted |
-| <img src="docs/screenshots/5-checkpoint-popup.png" width="420"><br>Checkpoint popup: why it's No Travel | <img src="docs/screenshots/9-selected-zoom.png" width="420"><br>Click a card: zoom to that route |
+| <img src="docs/screenshots/3-routes.png" width="420"><br>Recommendation panel and ranked routes | <img src="docs/screenshots/8-hover-highlight.png" width="420"><br>Hover a route line: highlighted, with a tooltip |
+| <img src="docs/screenshots/5-checkpoint-popup.png" width="420"><br>Checkpoint popup: why it's No Travel | <img src="docs/screenshots/9-selected-zoom.png" width="420"><br>Click a line or card: route selected, card in view |
 | <img src="docs/screenshots/2b-progress-weather.png" width="420"><br>Planning progress | <img src="docs/screenshots/1-empty.png" width="420"><br>Empty state with example trips |
 | <img src="docs/screenshots/10-weather-busy.png" width="420"><br>Weather service busy | <img src="docs/screenshots/11-waking-server.png" width="300"><br>Waking up the server |
-| <img src="docs/screenshots/6-phone-map.png" width="260"><br>Phone: map and slider | <img src="docs/screenshots/7-phone-form.png" width="260"><br>Phone: form |
+| <img src="docs/screenshots/6-phone-map.png" width="260"><br>Phone: map and slider | <img src="docs/screenshots/12-phone-results.png" width="260"><br>Phone: recommendation and cards |
+| <img src="docs/screenshots/7-phone-form.png" width="260"><br>Phone: form | |
 
 ## How it works
 
@@ -373,7 +375,8 @@ Routes are ranked in this order:
     - at 1024 px it still dropped some frames;
     - at 512 px with the wider radius it holds 60 fps (see [Performance](#performance)).
 23. **Route identity.** Each route gets a number badge (1, 2, 3) on its line, matching its card. Labels sit at different fractions of each route (50%, 33%, 67%) so they don't overlap where routes share a road. Highlighting works this way:
-    - **Hover and select.** Hovering a card dims the other routes (only a layer opacity changes) and redraws the hovered route on top. A selected card stays highlighted when the pointer leaves.
+    - **Hover and select.** Hovering a card or a route line dims the other routes (only a layer opacity changes) and redraws the hovered route on top. Clicking a card or a line selects the route, which stays highlighted when the pointer leaves.
+    - **Map pointer.** deck.gl draws over the map, but MapLibre's canvas receives the mouse, so the pointer cursor is set on that canvas when a line or dot is under the mouse. Clicks count up to 6 px from a line or dot, so the thin lines and small dots are easy to hit.
     - **The heatmap is untouched.** None of this rebuilds the heatmap.
 24. **Basemap.** OpenFreeMap's Positron style is free and needs no key. Vite bundles MapLibre 6's worker, which is registered with `setWorkerUrl`; otherwise MapLibre looks for a worker file that the bundler does not emit.
 25. **Code splitting.** The map (MapLibre and deck.gl) is loaded lazily in its own chunk, so the form appears before the map is ready:

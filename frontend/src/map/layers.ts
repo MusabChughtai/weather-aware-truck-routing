@@ -4,8 +4,9 @@ import { PathLayer, ScatterplotLayer, TextLayer } from '@deck.gl/layers'
 import type { Checkpoint, LonLat, PlanResponse } from '../api/types'
 import { LEVEL_RGB, ROUTE_BADGE_RGB, levelRgb } from '../risk'
 
-interface SegmentDatum {
+export interface SegmentDatum {
   routeId: string
+  routeName: string
   path: LonLat[]
   color: [number, number, number]
   recommended: boolean
@@ -57,6 +58,7 @@ export function buildRouteData(plan: PlanResponse): RouteData {
     for (const segment of route.segments) {
       data.segments.push({
         routeId: route.id,
+        routeName: route.name,
         path: route.geometry.slice(segment.start_index, segment.end_index + 1),
         color: levelRgb(segment.level),
         recommended,
@@ -91,6 +93,7 @@ function routeLineLayers(id: string, segments: SegmentDatum[], opacity: number, 
       widthUnits: 'pixels',
       capRounded: true,
       jointRounded: true,
+      pickable: true, // the white casing widens the click target
       opacity,
     }),
     new PathLayer<SegmentDatum>({
@@ -120,6 +123,9 @@ function checkpointLayer(id: string, checkpoints: CheckpointDatum[], opacity: nu
     lineWidthUnits: 'pixels',
     getLineWidth: 1.5,
     pickable,
+    // Brighten the dot under the mouse (done on the GPU, no data update).
+    autoHighlight: pickable,
+    highlightColor: [255, 255, 255, 120],
     opacity,
   })
 }

@@ -109,6 +109,8 @@ export default function App() {
             plan={plan}
             highlightRouteId={hoveredRouteId ?? selectedRouteId}
             selectedRouteId={selectedRouteId}
+            onHoverRoute={setHoveredRouteId}
+            onSelectRoute={selectRoute}
           />
         </Suspense>
       </Box>
