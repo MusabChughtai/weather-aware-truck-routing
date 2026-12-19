@@ -6,7 +6,8 @@ forecast models' grid, so nearby checkpoints share one forecast. Each point's
 series is cached for the current UTC hour.
 """
 
-from collections.abc import Iterable
+import time
+from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -25,6 +26,9 @@ FORECAST_DAYS = 7
 POINTS_PER_REQUEST = 100
 PARALLEL_REQUESTS = 4
 CACHE_SECONDS = 3600
+TIMEZONE_CACHE_SECONDS = 30 * 24 * 3600
+RATE_LIMIT_RETRY_DELAY_S = 2.0
+BUSY_MESSAGE = "Weather service is busy, try again in a minute."
 
 
 def weather_key(lat: float, lon: float) -> LatLon:
@@ -50,10 +54,29 @@ class HourlySeries:
 
 
 class OpenMeteoClient:
-    def __init__(self, http: HttpClient, cache: BaseCache, now: datetime | None = None):
+    def __init__(
+        self,
+        http: HttpClient,
+        cache: BaseCache,
+        now: datetime | None = None,
+        sleep: Callable[[float], None] = time.sleep,
+    ):
         self.http = http
         self.cache = cache
         self.now = now or datetime.now(UTC)
+        self.sleep = sleep
+
+    def timezone(self, lat: float, lon: float) -> str:
+        """IANA time zone name at a point (Open-Meteo timezone=auto), cached for 30 days."""
+        key = f"tz:{lat:.2f}:{lon:.2f}"
+        name = self.cache.get(key)
+        if name is None:
+            body = self._get({"latitude": f"{lat:.4f}", "longitude": f"{lon:.4f}", "timezone": "auto"})
+            name = body.get("timezone") if isinstance(body, dict) else None
+            if not name:
+                raise ExternalServiceError(SERVICE, "did not return a time zone for the origin")
+            self.cache.set(key, name, TIMEZONE_CACHE_SECONDS)
+        return name
 
     def _cache_key(self, key: LatLon) -> str:
         return f"wx:{key[0]:.1f}:{key[1]:.1f}:{self.now:%Y%m%d%H}"
@@ -73,10 +96,21 @@ class OpenMeteoClient:
                 self.cache.set_many({self._cache_key(k): s for k, s in fetched.items()}, CACHE_SECONDS)
         return result
 
+    def _get(self, params: dict[str, Any]) -> Any:
+        """GET the forecast API. A 429 (rate limit) is retried once after a short pause."""
+        status, body = self.http.get_json(SERVICE, FORECAST_URL, params)
+        if status == 429:
+            self.sleep(RATE_LIMIT_RETRY_DELAY_S)
+            status, body = self.http.get_json(SERVICE, FORECAST_URL, params)
+            if status == 429:
+                raise ExternalServiceError(SERVICE, BUSY_MESSAGE, status=503, code="weather_busy")
+        if status != 200:
+            reason = body.get("reason") if isinstance(body, dict) else None
+            raise ExternalServiceError(SERVICE, reason or f"request failed with HTTP {status}")
+        return body
+
     def _fetch(self, batch: list[LatLon]) -> list[HourlySeries]:
-        status, body = self.http.get_json(
-            SERVICE,
-            FORECAST_URL,
+        body = self._get(
             {
                 "latitude": ",".join(f"{lat:.1f}" for lat, _ in batch),
                 "longitude": ",".join(f"{lon:.1f}" for _, lon in batch),
@@ -85,11 +119,8 @@ class OpenMeteoClient:
                 "precipitation_unit": "inch",
                 "forecast_days": FORECAST_DAYS,
                 "timezone": "GMT",
-            },
+            }
         )
-        if status != 200:
-            reason = body.get("reason") if isinstance(body, dict) else None
-            raise ExternalServiceError(SERVICE, reason or f"request failed with HTTP {status}")
         locations = body if isinstance(body, list) else [body]  # one point returns an object
         if len(locations) != len(batch):
             raise ExternalServiceError(SERVICE, "returned a different number of locations than requested")

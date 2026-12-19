@@ -4,10 +4,12 @@ const API_URL = (import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '')
 
 export class ApiError extends Error {
   fields?: Record<string, string[]>
+  code?: string
 
-  constructor(message: string, fields?: Record<string, string[]>) {
+  constructor(message: string, fields?: Record<string, string[]>, code?: string) {
     super(message)
     this.fields = fields
+    this.code = code
   }
 }
 
@@ -26,8 +28,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     throw new ApiError(`The server sent an unexpected response (HTTP ${response.status}).`)
   }
   if (!response.ok) {
-    const { error, fields } = body as { error?: string; fields?: Record<string, string[]> }
-    throw new ApiError(error ?? `Request failed (HTTP ${response.status}).`, fields)
+    const { error, fields, code } = body as { error?: string; fields?: Record<string, string[]>; code?: string }
+    throw new ApiError(error ?? `Request failed (HTTP ${response.status}).`, fields, code)
   }
   return body as T
 }
@@ -38,6 +40,11 @@ export async function geocode(query: string, signal?: AbortSignal): Promise<Plac
     { signal },
   )
   return results
+}
+
+export async function timeZoneAt(lat: number, lon: number, signal?: AbortSignal): Promise<string> {
+  const { timezone } = await request<{ timezone: string }>(`/api/timezone?lat=${lat}&lon=${lon}`, { signal })
+  return timezone
 }
 
 export function planTrip(input: PlanInput, signal?: AbortSignal): Promise<PlanResponse> {

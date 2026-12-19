@@ -15,6 +15,7 @@ const PLAY_STEP_MS = 400
 
 interface Props {
   frames: HeatmapFrame[]
+  timeZone: string
   frame: number
   onFrameChange: (frame: number) => void
   visible: boolean
@@ -22,7 +23,7 @@ interface Props {
 }
 
 /** Heatmap toggle, play button and 0-48 h slider. Only ever selects frames already in memory. */
-export default function HeatmapControls({ frames, frame, onFrameChange, visible, onVisibleChange }: Props) {
+export default function HeatmapControls({ frames, timeZone, frame, onFrameChange, visible, onVisibleChange }: Props) {
   const [playing, setPlaying] = useState(false)
   const last = frames.length - 1
 
@@ -57,8 +58,19 @@ export default function HeatmapControls({ frames, frame, onFrameChange, visible,
     >
       <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center' }}>
         <FormControlLabel
-          control={<Switch checked={visible} onChange={(e) => onVisibleChange(e.target.checked)} size="small" />}
-          label={<Typography variant="body2">Heatmap</Typography>}
+          control={
+            <Switch
+              checked={visible}
+              onChange={(e) => onVisibleChange(e.target.checked)}
+              size="small"
+              slotProps={{ input: { 'aria-label': 'Show heatmap' } }}
+            />
+          }
+          label={
+            <Typography variant="body2" sx={{ display: { xs: 'none', sm: 'block' } }}>
+              Heatmap
+            </Typography>
+          }
           sx={{ mr: 0 }}
         />
         <IconButton
@@ -80,13 +92,16 @@ export default function HeatmapControls({ frames, frame, onFrameChange, visible,
           valueLabelDisplay="off"
           sx={{ flex: 1, minWidth: 80 }}
         />
-        <Typography variant="body2" sx={{ minWidth: { xs: 92, sm: 150 }, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
-          {current ? formatDateTime(current.time) : ''}
+        <Typography variant="body2" sx={{ minWidth: { xs: '16ch', sm: '23ch' }, textAlign: 'right', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
+          {current ? formatDateTime(current.time, timeZone) : ''}
           <Typography component="span" variant="caption" color="text.secondary" sx={{ display: { xs: 'none', sm: 'inline' } }}>
             {' '}(+{frame} h)
           </Typography>
         </Typography>
       </Stack>
+      <Typography variant="caption" color="text.secondary" component="p" sx={{ lineHeight: 1.3 }}>
+        Heatmap: conditions at the selected hour. Route colours: weather when the truck reaches each checkpoint.
+      </Typography>
     </Paper>
   )
 }

@@ -6,7 +6,7 @@ import { formatDateTime, formatMiles } from '../format'
 import { LEVEL_LABELS, levelCss } from '../risk'
 import type { CheckpointDatum } from './layers'
 
-export default function CheckpointPopup({ datum }: { datum: CheckpointDatum }) {
+export default function CheckpointPopup({ datum, timeZone }: { datum: CheckpointDatum; timeZone: string }) {
   const { checkpoint: c, routeName } = datum
   return (
     <Box sx={{ minWidth: 200 }}>
@@ -20,7 +20,7 @@ export default function CheckpointPopup({ datum }: { datum: CheckpointDatum }) {
           sx={{ bgcolor: levelCss(c.level), color: 'white', height: 20 }}
         />
       </Stack>
-      <Typography variant="body2">ETA {formatDateTime(c.eta)}</Typography>
+      <Typography variant="body2">ETA {formatDateTime(c.eta, timeZone)}</Typography>
       {c.no_forecast ? (
         <Typography variant="body2" color="text.secondary">
           The ETA is beyond the weather forecast, so this checkpoint is not scored.
@@ -28,7 +28,7 @@ export default function CheckpointPopup({ datum }: { datum: CheckpointDatum }) {
       ) : (
         <>
           <Typography variant="body2" color="text.secondary">
-            Forecast for {c.forecast_time ? formatDateTime(c.forecast_time) : 'n/a'}
+            Forecast for {c.forecast_time ? formatDateTime(c.forecast_time, timeZone) : 'n/a'}
           </Typography>
           <Typography variant="body2" sx={{ mt: 0.5 }}>
             Wind {c.wind_mph} mph · Rain {c.rain_in_hr} in/hr · Snow {c.snow_in_hr} in/hr

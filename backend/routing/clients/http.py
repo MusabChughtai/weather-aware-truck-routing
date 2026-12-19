@@ -20,11 +20,12 @@ READ_TIMEOUT_S = 25
 class ExternalServiceError(Exception):
     """An outside call failed. `status` is the HTTP status our API should return."""
 
-    def __init__(self, service: str, message: str, status: int = 502):
+    def __init__(self, service: str, message: str, status: int = 502, code: str | None = None):
         super().__init__(f"{service}: {message}")
         self.service = service
         self.message = message
         self.status = status
+        self.code = code  # machine-readable reason the UI can act on, e.g. "weather_busy"
 
 
 class HttpClient:

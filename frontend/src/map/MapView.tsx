@@ -13,6 +13,7 @@ import Legend from './Legend'
 import {
   buildHeatmapFrames,
   buildHeatmapLayer,
+  buildRouteData,
   buildRouteLayers,
   gridStepDegrees,
   heatmapRadiusPixels,
@@ -32,9 +33,9 @@ function DeckOverlay(props: MapboxOverlayProps) {
   return null
 }
 
-function routeBounds(plan: PlanResponse): [[number, number], [number, number]] {
+function routeBounds(plan: PlanResponse, routeId: string | null): [[number, number], [number, number]] {
   let west = Infinity, south = Infinity, east = -Infinity, north = -Infinity
-  for (const route of plan.routes) {
+  for (const route of plan.routes.filter((r) => routeId === null || r.id === routeId)) {
     for (const [lon, lat] of route.geometry) {
       west = Math.min(west, lon)
       east = Math.max(east, lon)
@@ -45,7 +46,15 @@ function routeBounds(plan: PlanResponse): [[number, number], [number, number]] {
   return [[west, south], [east, north]]
 }
 
-export default function MapView({ plan }: { plan: PlanResponse | null }) {
+interface Props {
+  plan: PlanResponse | null
+  /** Route drawn on top with the others dimmed (hovered card, else selected card). */
+  highlightRouteId: string | null
+  /** Route the map is fitted to; null fits all routes. */
+  selectedRouteId: string | null
+}
+
+export default function MapView({ plan, highlightRouteId, selectedRouteId }: Props) {
   const mapRef = useRef<MapRef>(null)
   const [popup, setPopup] = useState<CheckpointDatum | null>(null)
   const [zoom, setZoom] = useState(INITIAL_VIEW.zoom)
@@ -61,7 +70,11 @@ export default function MapView({ plan }: { plan: PlanResponse | null }) {
   }
 
   // Everything derived from the plan is computed once per plan.
-  const routeLayers = useMemo(() => (plan ? buildRouteLayers(plan) : []), [plan])
+  const routeData = useMemo(() => (plan ? buildRouteData(plan) : null), [plan])
+  const routeLayers = useMemo(
+    () => (routeData ? buildRouteLayers(routeData, highlightRouteId) : []),
+    [routeData, highlightRouteId],
+  )
   const heatmapFrames = useMemo(() => (plan ? buildHeatmapFrames(plan) : []), [plan])
   const gridStep = useMemo(() => (plan ? gridStepDegrees(plan.heatmap_grid) : 1), [plan])
 
@@ -77,9 +90,11 @@ export default function MapView({ plan }: { plan: PlanResponse | null }) {
     [heatmapLayer, routeLayers],
   )
 
-  useEffect(() => {
-    if (plan) mapRef.current?.fitBounds(routeBounds(plan), { padding: 60, duration: 800 })
-  }, [plan])
+  const fitRoutes = useCallback(() => {
+    if (plan) mapRef.current?.fitBounds(routeBounds(plan, selectedRouteId), { padding: 60, duration: 800 })
+  }, [plan, selectedRouteId])
+  // Fit on a new plan or selection, and once the map loads (the plan can arrive before the map chunk does).
+  useEffect(fitRoutes, [fitRoutes])
 
   const onClick = useCallback((info: PickingInfo) => {
     setPopup((info.object as CheckpointDatum | undefined) ?? null)
@@ -95,6 +110,7 @@ export default function MapView({ plan }: { plan: PlanResponse | null }) {
         ref={mapRef}
         initialViewState={INITIAL_VIEW}
         mapStyle={MAP_STYLE}
+        onLoad={fitRoutes}
         onZoomEnd={(e) => setZoom(Math.round(e.viewState.zoom * 4) / 4)}
         style={{ width: '100%', height: '100%' }}
         attributionControl={{ compact: true }}
@@ -109,7 +125,7 @@ export default function MapView({ plan }: { plan: PlanResponse | null }) {
             closeOnClick={false}
             maxWidth="280px"
           >
-            <CheckpointPopup datum={popup} />
+            <CheckpointPopup datum={popup} timeZone={plan?.request.timezone ?? 'UTC'} />
           </Popup>
         )}
       </Map>
@@ -117,6 +133,7 @@ export default function MapView({ plan }: { plan: PlanResponse | null }) {
       {plan && (
         <HeatmapControls
           frames={plan.heatmap_frames}
+          timeZone={plan.request.timezone}
           frame={frame}
           onFrameChange={setFrame}
           visible={heatmapOn}

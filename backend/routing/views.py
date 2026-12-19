@@ -3,6 +3,7 @@ import logging
 import math
 import time
 from datetime import UTC, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 from django.conf import settings
 from django.core.cache import cache
@@ -14,7 +15,12 @@ from .clients.http import ExternalServiceError, HttpClient
 from .clients.open_meteo import OpenMeteoClient
 from .clients.tomtom import Place, TomTomClient
 from .planner import PlanError, PlanRequest, plan_trip
-from .serializers import GeocodeQuerySerializer, PlanRequestSerializer
+from .serializers import (
+    GeocodeQuerySerializer,
+    PlanRequestSerializer,
+    PointQuerySerializer,
+    departure_window_error,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -47,40 +53,64 @@ def geocode(request: Request) -> Response:
     return Response({"results": [_place(p) for p in places]})
 
 
+@api_view(["GET"])
+def timezone(request: Request) -> Response:
+    """IANA time zone at a point, so the form can show and enter times in the origin's local time."""
+    query = PointQuerySerializer(data=request.query_params)
+    if not query.is_valid():
+        return _invalid(query.errors)
+    http = HttpClient()
+    try:
+        name = OpenMeteoClient(http, cache).timezone(query.validated_data["lat"], query.validated_data["lon"])
+    except ExternalServiceError as exc:
+        return _service_error(exc)
+    return Response({"timezone": name})
+
+
 @api_view(["POST"])
 def plan(request: Request) -> Response:
     data = PlanRequestSerializer(data=request.data)
     if not data.is_valid():
         return _invalid(data.errors)
     values = data.validated_data
-    departure = round_departure(values["departure"])
 
     started = time.perf_counter()
-    key = _plan_cache_key(values, departure)
-    cached = cache.get(key)
-    if cached is not None:
-        logger.info("plan: cache hit, 0 external calls in %.3f s", time.perf_counter() - started)
-        return Response(cached)
-
     http = HttpClient()
     try:
         tomtom = TomTomClient(settings.TOMTOM_API_KEY, http)
+        now = datetime.now(UTC)
+        weather = OpenMeteoClient(http, cache, now)
+        origin = _resolve(values["origin"], "origin", tomtom)
+        zone = weather.timezone(origin.lat, origin.lon)
+        departure = values["departure"]
+        if departure.tzinfo is None:  # local time at the origin
+            departure = departure.replace(tzinfo=ZoneInfo(zone))
+        problem = departure_window_error(departure, now)
+        if problem:
+            return _invalid({"departure": [problem]})
+        departure = round_departure(departure)
+
+        key = _plan_cache_key(values, departure)
+        cached = cache.get(key)
+        if cached is not None:
+            return Response(cached)
+
         plan_request = PlanRequest(
-            origin=_resolve(values["origin"], "origin", tomtom),
+            origin=origin,
             destination=_resolve(values["destination"], "destination", tomtom),
             departure=departure,
+            timezone=zone,
             load_lb=values["load_lb"],
             interval_miles=values["interval_miles"],
         )
-        now = datetime.now(UTC)
-        result = plan_trip(plan_request, tomtom, OpenMeteoClient(http, cache, now), now)
+        result = plan_trip(plan_request, tomtom, weather, now)
     except ExternalServiceError as exc:
         return _service_error(exc)
     except PlanError as exc:
         return Response({"error": exc.message}, status=exc.status)
     finally:
         logger.info(
-            "plan: %d external calls %s in %.2f s",
+            "plan: %d external calls %s in %.3f s",
             sum(http.calls.values()),
             dict(http.calls),
             time.perf_counter() - started,
@@ -105,7 +135,7 @@ def _plan_cache_key(values: dict, departure: datetime) -> str:
     parts = [
         place_key(values["origin"]),
         place_key(values["destination"]),
-        departure.isoformat(),  # includes the offset, which the response's times use
+        departure.astimezone(UTC).isoformat(),  # the instant; responses always use the origin's zone
         repr(float(values["load_lb"])),
         str(values["interval_miles"]),
     ]
@@ -141,5 +171,7 @@ def _invalid(errors) -> Response:
 
 
 def _service_error(exc: ExternalServiceError) -> Response:
+    if exc.code:  # a known condition with a message written for the user
+        return Response({"error": exc.message, "code": exc.code}, status=exc.status)
     name = SERVICE_NAMES.get(exc.service, exc.service)
     return Response({"error": f"{name}: {exc.message}"}, status=exc.status)

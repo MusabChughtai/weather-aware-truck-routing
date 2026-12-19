@@ -1,4 +1,5 @@
 from datetime import UTC, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import pytest
 from django.test import Client
@@ -69,7 +70,6 @@ def test_interval_defaults_to_25(client, session):
         ("load_lb", 80_001),
         ("interval_miles", 30),
         ("departure", "tomorrow"),
-        ("departure", "2026-12-19T08:00:00"),  # no time zone
         ("origin", ""),
         ("origin", {"lat": 95, "lon": 0}),
     ],
@@ -176,7 +176,7 @@ def test_identical_plan_is_served_from_cache(client, session):
     assert second.status_code == 200
     assert second.json() == first.json()
     assert len(session.requests) == calls_after_first  # no outside calls
-    assert first.json()["request"]["departure"] == departure.isoformat()
+    assert datetime.fromisoformat(first.json()["request"]["departure"]) == departure
 
 
 @pytest.mark.parametrize(
@@ -204,3 +204,52 @@ def test_departure_rounds_to_nearest_quarter_hour(given, expected):
     rounded = views.round_departure(datetime.fromisoformat(f"2026-12-19T{given}-06:00"))
     assert rounded.strftime("%H:%M") == expected
     assert rounded.utcoffset() == timedelta(hours=-6)
+
+
+def test_departure_without_offset_is_local_time_at_the_origin(client, session):
+    three_route_session(session)
+    session.timezone_name = "America/Denver"
+    local = (datetime.now(ZoneInfo("America/Denver")) + timedelta(hours=3)).replace(minute=0, second=0, microsecond=0)
+    response = post(client, body(departure=local.strftime("%Y-%m-%dT%H:%M")))
+    assert response.status_code == 200
+    request = response.json()["request"]
+    assert request["departure"] == local.isoformat()  # same wall clock, Denver offset
+    assert request["timezone"] == "America/Denver"
+    assert request["timezone_abbreviation"] in {"MST", "MDT"}
+
+
+def test_departure_with_offset_is_shown_in_origin_time_zone(client, session):
+    three_route_session(session)
+    departure = (datetime.now(UTC) + timedelta(hours=3)).replace(minute=0, second=0, microsecond=0)
+    response = post(client, body(departure=departure.isoformat()))
+    shown = datetime.fromisoformat(response.json()["request"]["departure"])
+    assert shown == departure
+    assert shown.utcoffset() == ZoneInfo("America/Chicago").utcoffset(departure.replace(tzinfo=None))
+
+
+def test_weather_rate_limit_is_retried_once(client, session, monkeypatch):
+    monkeypatch.setattr("routing.clients.open_meteo.time.sleep", lambda s: None)
+    three_route_session(session)
+    session.weather_rate_limited = 1
+    assert post(client, body()).status_code == 200
+
+
+def test_weather_rate_limit_twice_gives_friendly_error(client, session, monkeypatch):
+    monkeypatch.setattr("routing.clients.open_meteo.time.sleep", lambda s: None)
+    three_route_session(session)
+    session.weather_rate_limited = 2
+    response = post(client, body())
+    assert response.status_code == 503
+    assert response.json() == {
+        "error": "Weather service is busy, try again in a minute.",
+        "code": "weather_busy",
+    }
+
+
+def test_timezone_endpoint(client, session):
+    session.timezone_name = "America/Denver"
+    response = client.get("/api/timezone", {"lat": 39.74, "lon": -104.98})
+    assert response.json() == {"timezone": "America/Denver"}
+    client.get("/api/timezone", {"lat": 39.741, "lon": -104.981})
+    assert len(session.calls("open-meteo")) == 1  # cached
+    assert client.get("/api/timezone", {"lat": 95, "lon": 0}).status_code == 400

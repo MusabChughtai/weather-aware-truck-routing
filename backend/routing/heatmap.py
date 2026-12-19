@@ -5,10 +5,11 @@ from collections.abc import Sequence
 
 from .geo import LatLon
 
-TARGET_COLUMNS = 30  # grid cells along the longer side of the routes' bounding box
+TARGET_COLUMNS = 20  # starting grid cells along the longer side of the routes' bounding box
 MIN_STEP_DEG = 0.1
-MAX_STEP_DEG = 1.0
+MAX_STEP_DEG = 3.0
 CORRIDOR_STEPS = 1.5  # keep grid points within this many steps of a route
+MAX_GRID_POINTS = 120  # each point is one Open-Meteo location, which counts against its rate limits
 
 
 def grid_step(paths: Sequence[Sequence[LatLon]]) -> float:
@@ -20,9 +21,20 @@ def grid_step(paths: Sequence[Sequence[LatLon]]) -> float:
     return min(max(step, MIN_STEP_DEG), MAX_STEP_DEG)
 
 
-def corridor_grid(paths: Sequence[Sequence[LatLon]]) -> list[LatLon]:
-    """Grid points (lat, lon) that lie within the corridor around any of the paths."""
+def corridor_grid(paths: Sequence[Sequence[LatLon]], max_points: int = MAX_GRID_POINTS) -> list[LatLon]:
+    """Grid points (lat, lon) within the corridor around the paths, at most `max_points`.
+
+    Starts from `grid_step` and widens the spacing by 0.1 degree until the corridor fits the budget.
+    """
     step = grid_step(paths)
+    while True:
+        grid = _corridor_grid(paths, step)
+        if len(grid) <= max_points or step >= MAX_STEP_DEG:
+            return grid
+        step = round(step + 0.1, 1)
+
+
+def _corridor_grid(paths: Sequence[Sequence[LatLon]], step: float) -> list[LatLon]:
     radius = step * CORRIDOR_STEPS
     samples = _thin([p for path in paths for p in path], step / 2)
     mean_lat = sum(p[0] for p in samples) / len(samples)

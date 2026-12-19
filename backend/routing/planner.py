@@ -7,6 +7,7 @@ in, so tests can replace them with fakes.
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from .clients.open_meteo import HourlySeries, OpenMeteoClient, weather_key
 from .clients.tomtom import Place, TomTomClient, TomTomRoute
@@ -64,6 +65,7 @@ class PlanRequest:
     origin: Place
     destination: Place
     departure: datetime  # timezone-aware
+    timezone: str  # IANA zone of the origin; every time in the response uses it
     load_lb: float
     interval_miles: int
 
@@ -111,7 +113,9 @@ def plan_trip(
         "request": {
             "origin": _place_output(request.origin),
             "destination": _place_output(request.destination),
-            "departure": _iso(request.departure, request.departure),
+            "departure": _iso(request.departure, request),
+            "timezone": request.timezone,
+            "timezone_abbreviation": ZoneInfo(request.timezone).tzname(request.departure),
             "load_lb": request.load_lb,
             "interval_miles": request.interval_miles,
         },
@@ -232,8 +236,9 @@ def _heatmap_frames(
     grid: list[LatLon], series: dict[LatLon, HourlySeries], request: PlanRequest
 ) -> list[dict[str, Any]]:
     """Risk score per grid point for each hour 0..48 after departure (rounded to the hour)."""
-    start = request.departure.replace(minute=0, second=0, microsecond=0)
-    if request.departure.minute >= 30:
+    departure = request.departure.astimezone(ZoneInfo(request.timezone))
+    start = departure.replace(minute=0, second=0, microsecond=0)
+    if departure.minute >= 30:
         start += timedelta(hours=1)
     frames = []
     for hour in range(HEATMAP_HOURS + 1):
@@ -242,7 +247,7 @@ def _heatmap_frames(
         for point in grid:
             weather, _ = _weather_at(point, when, series)
             scores.append(round(risk_score(weather, request.load_lb), 2) if weather else None)
-        frames.append({"hour": hour, "time": _iso(when, request.departure), "scores": scores})
+        frames.append({"hour": hour, "time": _iso(when, request), "scores": scores})
     return frames
 
 
@@ -286,8 +291,8 @@ def _route_output(
         "generated": route.generated,
         "distance_miles": round(risk.distance_miles, 1),
         "duration_s": round(source.travel_time_s),
-        "departure": _iso(request.departure, request.departure),
-        "arrival": _iso(request.departure + timedelta(seconds=source.travel_time_s), request.departure),
+        "departure": _iso(request.departure, request),
+        "arrival": _iso(request.departure + timedelta(seconds=source.travel_time_s), request),
         "effective_settings": source.effective_settings,
         "geometry": [[round(lon, 5), round(lat, 5)] for lat, lon in geometry],
         "segments": segments,
@@ -316,9 +321,9 @@ def _checkpoint_output(
         "mile": round(checkpoint.mile, 1),
         "lat": round(lat, 5),
         "lon": round(lon, 5),
-        "eta": _iso(checkpoint.eta, request.departure),
+        "eta": _iso(checkpoint.eta, request),
         "no_forecast": checkpoint_risk is None,
-        "forecast_time": _iso(forecast_time, request.departure) if forecast_time else None,
+        "forecast_time": _iso(forecast_time, request) if forecast_time else None,
         "wind_mph": None,
         "rain_in_hr": None,
         "snow_in_hr": None,
@@ -346,6 +351,6 @@ def _place_output(place: Place) -> dict[str, Any]:
     return {"label": place.label, "lat": place.lat, "lon": place.lon}
 
 
-def _iso(moment: datetime, reference: datetime) -> str:
-    """ISO 8601 in the departure's time zone, so times read naturally for the driver."""
-    return moment.astimezone(reference.tzinfo).isoformat(timespec="seconds")
+def _iso(moment: datetime, request: PlanRequest) -> str:
+    """ISO 8601 in the origin's time zone, so times read naturally for the driver."""
+    return moment.astimezone(ZoneInfo(request.timezone)).isoformat(timespec="seconds")

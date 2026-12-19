@@ -42,24 +42,32 @@ class PlaceField(serializers.Field):
 class PlanRequestSerializer(serializers.Serializer):
     origin = PlaceField()
     destination = PlaceField()
-    departure = serializers.CharField(help_text="ISO 8601 with a time zone offset")
+    departure = serializers.CharField(help_text="ISO 8601; without an offset it is the origin's local time")
     load_lb = serializers.FloatField(min_value=1, max_value=80_000)
     interval_miles = serializers.ChoiceField(choices=[10, 25, 50], default=25)
 
     def validate_departure(self, value: str) -> datetime:
+        """ISO 8601. Without a UTC offset it is local time at the origin (resolved in the view)."""
         try:
-            departure = datetime.fromisoformat(value)
+            return datetime.fromisoformat(value)
         except ValueError:
-            raise serializers.ValidationError("Use ISO 8601, e.g. 2026-12-19T08:00:00-06:00.") from None
-        if departure.tzinfo is None:
-            raise serializers.ValidationError("Include a time zone offset, e.g. -06:00 or Z.")
-        now = datetime.now(UTC)
-        if departure < now - DEPARTURE_GRACE:
-            raise serializers.ValidationError("Departure must not be in the past.")
-        if departure > now + MAX_DEPARTURE_AHEAD:
-            raise serializers.ValidationError("Departure must be within the next 48 hours.")
-        return departure
+            raise serializers.ValidationError("Use ISO 8601, e.g. 2026-12-19T08:00.") from None
+
+
+def departure_window_error(departure: datetime, now: datetime | None = None) -> str | None:
+    """Why a timezone-aware departure is not allowed, or None if it is."""
+    now = now or datetime.now(UTC)
+    if departure < now - DEPARTURE_GRACE:
+        return "Departure must not be in the past."
+    if departure > now + MAX_DEPARTURE_AHEAD:
+        return "Departure must be within the next 48 hours."
+    return None
 
 
 class GeocodeQuerySerializer(serializers.Serializer):
     q = serializers.CharField(min_length=2, max_length=200)
+
+
+class PointQuerySerializer(serializers.Serializer):
+    lat = serializers.FloatField(min_value=-90, max_value=90)
+    lon = serializers.FloatField(min_value=-180, max_value=180)

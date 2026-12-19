@@ -27,6 +27,7 @@ def run(session: FakeSession, load_lb: float = 20_000, interval: int = 25, depar
         origin=CHICAGO,
         destination=DES_MOINES,
         departure=departure or NOW + timedelta(hours=1),
+        timezone="America/Chicago",
         load_lb=load_lb,
         interval_miles=interval,
     )
@@ -186,3 +187,20 @@ def test_heatmap_has_frames_for_hours_0_to_48():
     assert [f["hour"] for f in frames] == list(range(49))
     assert all(len(f["scores"]) == len(result["heatmap_grid"]) for f in frames)
     assert len(result["heatmap_grid"]) > 0
+
+
+def test_times_are_in_the_origin_time_zone():
+    session = FakeSession(routing_responses=[three_routes()])
+    departure = datetime(2026, 12, 19, 14, 0, tzinfo=UTC)
+    result, _ = run(session, departure=departure)
+    assert result["request"]["departure"] == "2026-12-19T08:00:00-06:00"
+    assert result["request"]["timezone"] == "America/Chicago"
+    assert result["request"]["timezone_abbreviation"] == "CST"
+    assert result["routes"][0]["checkpoints"][0]["eta"].endswith("-06:00")
+    assert result["heatmap_frames"][0]["time"] == "2026-12-19T08:00:00-06:00"
+
+
+def test_heatmap_grid_stays_within_point_budget():
+    session = FakeSession(routing_responses=[three_routes()])
+    result, _ = run(session)
+    assert 0 < len(result["heatmap_grid"]) <= 120

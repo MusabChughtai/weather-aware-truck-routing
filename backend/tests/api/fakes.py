@@ -73,6 +73,8 @@ class FakeSession:
     forecast_hours: int = 168
     search_results: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
     raise_on: str | None = None  # service substring whose calls raise requests.Timeout
+    timezone_name: str = "America/Chicago"  # answer to timezone=auto lookups
+    weather_rate_limited: int = 0  # answer this many forecast calls with HTTP 429
     requests: list[tuple[str, dict[str, Any]]] = field(default_factory=list)
 
     def get(self, url: str, params: dict[str, Any], timeout: Any) -> FakeResponse:
@@ -107,6 +109,11 @@ class FakeSession:
         return FakeResponse(200, {"results": self.search_results.get(query, [])})
 
     def _forecast(self, params: dict[str, Any]) -> FakeResponse:
+        if self.weather_rate_limited > 0:
+            self.weather_rate_limited -= 1
+            return FakeResponse(429, {"error": True, "reason": "Minutely API request limit exceeded."})
+        if params.get("timezone") == "auto":
+            return FakeResponse(200, {"timezone": self.timezone_name, "timezone_abbreviation": "GMT-6"})
         lats = [float(v) for v in params["latitude"].split(",")]
         lons = [float(v) for v in params["longitude"].split(",")]
         times = [

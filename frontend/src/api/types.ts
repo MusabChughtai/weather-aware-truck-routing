@@ -72,6 +72,8 @@ export interface PlanResponse {
     origin: Place
     destination: Place
     departure: string
+    timezone: string // IANA zone of the origin; all times are shown in it
+    timezone_abbreviation: string
     load_lb: number
     interval_miles: number
   }
@@ -86,6 +88,7 @@ export type Interval = 10 | 25 | 50
 export interface PlanInput {
   origin: Place | string
   destination: Place | string
+  /** "YYYY-MM-DDTHH:mm" local time at the origin (no offset). */
   departure: string
   load_lb: number
   interval_miles: Interval
