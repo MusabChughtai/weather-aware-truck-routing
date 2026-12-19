@@ -1,8 +1,111 @@
+import hashlib
+import logging
+import time
+from datetime import UTC, datetime
+
+from django.conf import settings
+from django.core.cache import cache
 from rest_framework.decorators import api_view
 from rest_framework.request import Request
 from rest_framework.response import Response
+
+from .clients.http import ExternalServiceError, HttpClient
+from .clients.open_meteo import OpenMeteoClient
+from .clients.tomtom import Place, TomTomClient
+from .planner import PlanError, PlanRequest, plan_trip
+from .serializers import GeocodeQuerySerializer, PlanRequestSerializer
+
+logger = logging.getLogger(__name__)
+
+GEOCODE_CACHE_SECONDS = 24 * 3600
+SERVICE_NAMES = {
+    "tomtom": "TomTom",
+    "tomtom_search": "TomTom Search",
+    "tomtom_routing": "TomTom Routing",
+    "open_meteo": "Open-Meteo",
+}
 
 
 @api_view(["GET"])
 def health(request: Request) -> Response:
     return Response({"status": "ok"})
+
+
+@api_view(["GET"])
+def geocode(request: Request) -> Response:
+    query = GeocodeQuerySerializer(data=request.query_params)
+    if not query.is_valid():
+        return _invalid(query.errors)
+    http = HttpClient()
+    try:
+        places = _search(query.validated_data["q"], TomTomClient(settings.TOMTOM_API_KEY, http))
+    except ExternalServiceError as exc:
+        return _service_error(exc)
+    return Response({"results": [_place(p) for p in places]})
+
+
+@api_view(["POST"])
+def plan(request: Request) -> Response:
+    data = PlanRequestSerializer(data=request.data)
+    if not data.is_valid():
+        return _invalid(data.errors)
+    values = data.validated_data
+
+    started = time.perf_counter()
+    http = HttpClient()
+    try:
+        tomtom = TomTomClient(settings.TOMTOM_API_KEY, http)
+        plan_request = PlanRequest(
+            origin=_resolve(values["origin"], "origin", tomtom),
+            destination=_resolve(values["destination"], "destination", tomtom),
+            departure=values["departure"],
+            load_lb=values["load_lb"],
+            interval_miles=values["interval_miles"],
+        )
+        now = datetime.now(UTC)
+        result = plan_trip(plan_request, tomtom, OpenMeteoClient(http, cache, now), now)
+    except ExternalServiceError as exc:
+        return _service_error(exc)
+    except PlanError as exc:
+        return Response({"error": exc.message}, status=exc.status)
+    finally:
+        logger.info(
+            "plan: %d external calls %s in %.2f s",
+            sum(http.calls.values()),
+            dict(http.calls),
+            time.perf_counter() - started,
+        )
+    return Response(result)
+
+
+def _search(query: str, tomtom: TomTomClient) -> list[Place]:
+    normalized = " ".join(query.lower().split())
+    key = "geo:" + hashlib.sha256(normalized.encode()).hexdigest()
+    places = cache.get(key)
+    if places is None:
+        places = tomtom.search(normalized)
+        cache.set(key, places, GEOCODE_CACHE_SECONDS)
+    return places
+
+
+def _resolve(place: Place | str, field: str, tomtom: TomTomClient) -> Place:
+    """Free-text places take the best geocoding match."""
+    if isinstance(place, Place):
+        return place
+    matches = _search(place, tomtom)
+    if not matches:
+        raise PlanError(f'No US location matches the {field} "{place}".')
+    return matches[0]
+
+
+def _place(place: Place) -> dict:
+    return {"label": place.label, "lat": place.lat, "lon": place.lon}
+
+
+def _invalid(errors) -> Response:
+    return Response({"error": "Some fields are invalid.", "fields": errors}, status=400)
+
+
+def _service_error(exc: ExternalServiceError) -> Response:
+    name = SERVICE_NAMES.get(exc.service, exc.service)
+    return Response({"error": f"{name}: {exc.message}"}, status=exc.status)

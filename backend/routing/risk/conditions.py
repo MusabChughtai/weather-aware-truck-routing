@@ -167,3 +167,29 @@ def assess_checkpoint(weather: Weather, load_lb: float) -> CheckpointRisk:
     )
     worst = max(causes, key=lambda c: c.level)  # max() keeps the first of equal items
     return CheckpointRisk(level=worst.level, cause=worst)
+
+
+def _band_position(value: float, condition: Condition) -> float:
+    """Level plus how far `value` sits inside its band, in [level, level + 1)."""
+    lower = 0.0
+    for band in condition.bands:
+        if band.contains(value):
+            fraction = (value - lower) / (band.upper - lower)
+            return band.level + min(max(fraction, 0.0), 0.999)
+        lower = band.upper
+    return float(RiskLevel.NO_TRAVEL)
+
+
+def risk_score(weather: Weather, load_lb: float) -> float:
+    """Continuous score in [0, 4] for the heatmap; floor(score) == assess_checkpoint level.
+
+    Each condition is placed linearly inside its band and the worst is taken.
+    A load rule lifts the score to at least its level.
+    """
+    level = assess_checkpoint(weather, load_lb).level
+    raw = max(
+        _band_position(weather.wind_mph, WIND),
+        _band_position(weather.rain_in_hr, RAIN),
+        _band_position(weather.snow_in_hr, SNOW),
+    )
+    return max(raw, float(level))

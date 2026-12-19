@@ -1,6 +1,6 @@
 import pytest
 
-from routing.risk import RAIN, SNOW, WIND, RiskLevel, Weather, assess_checkpoint, classify
+from routing.risk import RAIN, SNOW, WIND, RiskLevel, Weather, assess_checkpoint, classify, risk_score
 
 L, M, H, S, N = (
     RiskLevel.LOW,
@@ -150,3 +150,19 @@ def test_cause_rule_text_describes_band():
     assert risk.cause.rule == "rain 0.25 to <0.50 in/hr is High"
     risk = assess_checkpoint(Weather(10, 1.2, 0), LIGHT_LOAD)
     assert risk.cause.rule == "rain >1.00 in/hr is No Travel"
+
+
+@pytest.mark.parametrize("mph", [0, 12.5, 24.9, 25, 30, 44.9, 45, 54.9, 55, 70])
+@pytest.mark.parametrize("rain", [0, 0.05, 0.10, 0.3, 1.0, 1.2])
+@pytest.mark.parametrize("snow", [0, 0.7, 3.0, 3.5])
+@pytest.mark.parametrize("load_lb", [10_000, 30_001, 40_001])
+def test_risk_score_floors_to_checkpoint_level(mph, rain, snow, load_lb):
+    weather = Weather(mph, rain, snow)
+    score = risk_score(weather, load_lb)
+    assert 0 <= score <= 4
+    assert int(score) == assess_checkpoint(weather, load_lb).level
+
+
+def test_risk_score_is_continuous_within_band():
+    assert risk_score(Weather(30, 0, 0), LIGHT_LOAD) == pytest.approx(1.5)  # halfway through 25-35
+    assert risk_score(Weather(0, 0, 0), LIGHT_LOAD) == 0

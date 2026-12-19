@@ -13,6 +13,7 @@ from .conditions import (
     Weather,
     assess_checkpoint,
     classify,
+    risk_score,
 )
 from .forecast import nearest_forecast_hour
 from .levels import RiskLevel
@@ -38,5 +39,6 @@ __all__ = [
     "nearest_forecast_hour",
     "rank_routes",
     "ranking_key",
+    "risk_score",
     "summarize_route",
 ]

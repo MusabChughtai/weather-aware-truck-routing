@@ -72,3 +72,10 @@ USE_TZ = True
 
 # External services.
 TOMTOM_API_KEY = os.environ.get("TOMTOM_API_KEY", "")
+
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "handlers": {"console": {"class": "logging.StreamHandler"}},
+    "loggers": {"routing": {"handlers": ["console"], "level": "INFO"}},
+}

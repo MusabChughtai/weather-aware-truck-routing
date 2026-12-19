@@ -51,7 +51,7 @@ def checkpoint_miles(total_miles: float, interval_miles: float) -> list[float]:
     miles = [0.0]
     step = 1
     while step * interval_miles < total_miles:
-        miles.append(step * interval_miles)
+        miles.append(float(step * interval_miles))
         step += 1
     miles.append(float(total_miles))
     return miles
