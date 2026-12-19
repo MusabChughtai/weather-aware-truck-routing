@@ -8,6 +8,7 @@ import type { PlanInput, PlanResponse } from './api/types'
 import PlanForm from './components/PlanForm'
 import PlanProgress from './components/PlanProgress'
 import RouteCards from './components/RouteCards'
+import ServerWakeup from './components/ServerWakeup'
 
 // MapLibre and deck.gl are most of the bundle: load them in their own chunk so the form renders first.
 const MapView = lazy(() => import('./map/MapView'))
@@ -71,6 +72,7 @@ export default function App() {
               Compare three truck routes by forecast weather risk, load and travel time.
             </Typography>
           </Box>
+          <ServerWakeup />
           <PlanForm
             loading={status.kind === 'loading'}
             serverErrors={status.kind === 'error' ? status.fields : undefined}

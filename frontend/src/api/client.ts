@@ -55,3 +55,7 @@ export function planTrip(input: PlanInput, signal?: AbortSignal): Promise<PlanRe
     signal,
   })
 }
+
+export async function health(signal?: AbortSignal): Promise<void> {
+  await request<{ status: string }>('/api/health', { signal })
+}

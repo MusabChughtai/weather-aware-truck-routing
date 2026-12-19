@@ -358,4 +358,4 @@ Render's free plan sleeps after 15 minutes without traffic, so the first request
 - **Heatmap resolution.** It is coarser than the checkpoints (0.6° between points for Denver to Salt Lake City, 1.2° for Chicago to Denver), so it shows regional patterns. The route colours give the per-checkpoint detail.
 - **Generated alternatives** are only as good as the via points. On some trips TomTom returns fewer than three distinct routes.
 - **The cache is per process.** Scaling to more than one worker or instance would need a shared cache such as Redis.
-- **Free Render instance.** Cold starts are slow (see [Deployment](#deployment)).
+- **Free Render instance.** Cold starts are slow (see [Deployment](#deployment)). The page calls `/api/health` as soon as it opens, which starts waking the server before the user plans a trip. If the server hasn't answered within 2.5 s, the page shows "Waking up the server…" until it does ([screenshot](docs/screenshots/11-waking-server.png)).
