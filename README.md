@@ -49,8 +49,9 @@ let requests run concurrently while they wait on outside APIs.
 }
 ```
 
-A sample response for Chicago, IL to Denver, CO is in
-[docs/samples/plan-chicago-denver.json](docs/samples/plan-chicago-denver.json).
+Sample responses: [Chicago, IL to Denver, CO](docs/samples/plan-chicago-denver.json) (42,000 lb) and
+[Denver, CO to Salt Lake City, UT](docs/samples/plan-denver-slc.json) (45,000 lb; one route crosses
+46.7 mph wind on I-80 in Wyoming, which the 30,000 lb load rule makes No Travel).
 
 Errors return `{"error": "..."}` (plus `"fields"` for validation):
 400 invalid input, 422 place or route not found, 502 an outside service failed,
@@ -59,12 +60,15 @@ Errors return `{"error": "..."}` (plus `"fields"` for validation):
 ## External APIs
 
 - **TomTom Routing v1** `calculateRoute`: `travelMode=truck`, `vehicleCommercial=true`,
-  `vehicleWeight` (kg), `maxAlternatives=2`, `departAt`, `routeType=fastest`,
+  `vehicleWeight` (gross, kg), `maxAlternatives=2`, `departAt`, `routeType=fastest`,
   `traffic=true`, `report=effectiveSettings`, `instructionsType=coded`.
   The response's effective settings are returned per route to show truck mode and weight were applied.
 - **TomTom Search** fuzzy search: `typeahead=true`, `countrySet=US`.
 - **Open-Meteo** forecast (no key): hourly `wind_speed_10m`, `rain`, `showers`, `snowfall`,
   `wind_speed_unit=mph`, `precipitation_unit=inch`, `forecast_days=7`, many points per request.
+  With `precipitation_unit=inch`, `snowfall` is snow depth in inches (Open-Meteo's centimetres / 2.54),
+  not water equivalent. This was checked against the live API (4.76 cm = 1.874 in of snow in an hour whose
+  water equivalent was 6.8 mm) and is pinned by a test on a recorded response.
 
 ## Risk rules
 
@@ -117,7 +121,9 @@ Decisions the specification does not cover:
 7. **No database, auth or admin.** The API is stateless; `DJANGO_SECRET_KEY` is required unless `DJANGO_DEBUG=true`.
 8. **Rain is Open-Meteo `rain` + `showers`, not `precipitation`.** Open-Meteo's `precipitation` includes the water
    equivalent of snowfall, so using it would count snow twice (once as snow, once as rain).
-9. **`vehicleWeight` is the load weight in kg**, as specified. The tractor's own weight is not added.
+9. **TomTom gets the gross vehicle weight; the risk rules get the load.** `vehicleWeight` = load + 35,000 lb
+   (a typical empty tractor-trailer), capped at 80,000 lb (the US federal gross limit), converted to kg.
+   The load rules (> 30,000 lb, > 40,000 lb) use the load alone.
 10. **ETAs along the route** are interpolated linearly between TomTom's guidance instructions, which give the
     travel time to each instruction point. Mile markers are scaled so they match TomTom's reported route length.
 11. **Departures up to 15 minutes in the past are accepted** (a "now" departure ages while the form is filled in).
@@ -133,14 +139,23 @@ Decisions the specification does not cover:
     is the risk level, load rules included, so heatmap colours match the legend.
 15. **Route geometry** is simplified to about 50 m and each segment refers to an index range of it, which keeps the
     response small (about 175 KB for Chicago to Denver, three routes, 49 heatmap frames).
-16. **Routes are not cached**, because traffic-aware travel times depend on the departure. A repeated plan therefore
-    still makes one TomTom routing call.
+16. **Whole plans are cached for 10 minutes.** The key is origin, destination, departure, load and interval.
+    The departure is rounded to the nearest 15 minutes before planning, so a cached plan is exactly the plan for
+    the departure it reports. Different departures still share the per-point weather cache, but each makes one
+    TomTom routing call, because traffic-aware travel times depend on the departure.
 17. **Times in the response use the departure's UTC offset**, so ETAs read naturally for the driver.
 
 ## Limits
 
-- TomTom and Open-Meteo free tiers have daily request limits; Open-Meteo counts each location in a
-  multi-location request. A cold Chicago to Denver plan asks for 425 weather points in 5 requests.
+- TomTom and Open-Meteo free tiers have daily request limits. Open-Meteo counts each location in a
+  multi-location request, and also has a per-minute limit (600): a cold Chicago to Denver plan asks for
+  425 weather points in 5 requests, so two cold plans for new areas within one minute can be refused.
+  The API then returns 502 with Open-Meteo's message ("try again in one minute").
 - Weather is a forecast at about 7-mile resolution and hourly steps; it is not a road-condition report.
-- Measured locally for Chicago to Denver: cold plan 8 external calls in about 8.8 s; repeated plan 1 call in about 5.5 s,
-  nearly all of it TomTom computing three truck routes.
+- Measured locally, `/api/plan` for Chicago to Denver:
+
+  | Case | External calls | Time |
+  | --- | --- | --- |
+  | Cold | 8 (2 search, 1 routing, 5 weather) | about 9 s |
+  | Identical inputs within 10 minutes (plan cache) | 0 | 7 to 8 ms |
+  | New departure, weather cached | 1 (routing) | about 5.5 s, nearly all TomTom computing three truck routes |

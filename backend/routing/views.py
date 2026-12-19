@@ -1,7 +1,8 @@
 import hashlib
 import logging
+import math
 import time
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from django.conf import settings
 from django.core.cache import cache
@@ -18,6 +19,8 @@ from .serializers import GeocodeQuerySerializer, PlanRequestSerializer
 logger = logging.getLogger(__name__)
 
 GEOCODE_CACHE_SECONDS = 24 * 3600
+PLAN_CACHE_SECONDS = 10 * 60
+DEPARTURE_ROUNDING_MIN = 15
 SERVICE_NAMES = {
     "tomtom": "TomTom",
     "tomtom_search": "TomTom Search",
@@ -50,15 +53,22 @@ def plan(request: Request) -> Response:
     if not data.is_valid():
         return _invalid(data.errors)
     values = data.validated_data
+    departure = round_departure(values["departure"])
 
     started = time.perf_counter()
+    key = _plan_cache_key(values, departure)
+    cached = cache.get(key)
+    if cached is not None:
+        logger.info("plan: cache hit, 0 external calls in %.3f s", time.perf_counter() - started)
+        return Response(cached)
+
     http = HttpClient()
     try:
         tomtom = TomTomClient(settings.TOMTOM_API_KEY, http)
         plan_request = PlanRequest(
             origin=_resolve(values["origin"], "origin", tomtom),
             destination=_resolve(values["destination"], "destination", tomtom),
-            departure=values["departure"],
+            departure=departure,
             load_lb=values["load_lb"],
             interval_miles=values["interval_miles"],
         )
@@ -75,7 +85,31 @@ def plan(request: Request) -> Response:
             dict(http.calls),
             time.perf_counter() - started,
         )
+    cache.set(key, result, PLAN_CACHE_SECONDS)
     return Response(result)
+
+
+def round_departure(departure: datetime) -> datetime:
+    """Nearest quarter hour. The plan is computed for this time, so cached plans are exact."""
+    minutes = departure.minute + departure.second / 60 + departure.microsecond / 60_000_000
+    quarter = math.floor(minutes / DEPARTURE_ROUNDING_MIN + 0.5) * DEPARTURE_ROUNDING_MIN
+    return departure.replace(minute=0, second=0, microsecond=0) + timedelta(minutes=quarter)
+
+
+def _plan_cache_key(values: dict, departure: datetime) -> str:
+    def place_key(place: Place | str) -> str:
+        if isinstance(place, Place):
+            return f"{place.lat!r},{place.lon!r},{place.label}"
+        return "q:" + " ".join(place.lower().split())
+
+    parts = [
+        place_key(values["origin"]),
+        place_key(values["destination"]),
+        departure.isoformat(),  # includes the offset, which the response's times use
+        repr(float(values["load_lb"])),
+        str(values["interval_miles"]),
+    ]
+    return "plan:" + hashlib.sha256("|".join(parts).encode()).hexdigest()
 
 
 def _search(query: str, tomtom: TomTomClient) -> list[Place]:

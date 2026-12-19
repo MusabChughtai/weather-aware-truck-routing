@@ -36,6 +36,11 @@ from .risk import (
 )
 
 KG_PER_LB = 0.45359237
+# TomTom's vehicleWeight is the gross vehicle weight. We add a typical empty
+# tractor-trailer to the load and cap at the US federal gross limit. The risk
+# rules use the load alone.
+EMPTY_TRUCK_LB = 35_000
+MAX_GROSS_LB = 80_000
 ROUTE_COUNT = 3
 # Via-point offsets for generated alternatives, as a fraction of the straight-line
 # origin-destination distance; positive is left of travel. Tried in order.
@@ -132,7 +137,7 @@ def _fetch_routes(
     destination = (request.destination.lat, request.destination.lon)
     # TomTom rejects departAt in the past; we accept departures up to a few minutes ago.
     depart_at = max(request.departure, now + timedelta(minutes=1)).astimezone(UTC)
-    weight_kg = round(request.load_lb * KG_PER_LB)
+    weight_kg = gross_vehicle_weight_kg(request.load_lb)
 
     found = tomtom.calculate_routes([origin, destination], depart_at, weight_kg, ROUTE_COUNT - 1)
     if not found:
@@ -156,6 +161,10 @@ def _fetch_routes(
             if extra and not any(_same_route(extra[0], r) for r, _ in routes):
                 routes.append((extra[0], True))
     return routes
+
+
+def gross_vehicle_weight_kg(load_lb: float) -> int:
+    return round(min(load_lb + EMPTY_TRUCK_LB, MAX_GROSS_LB) * KG_PER_LB)
 
 
 def _same_route(a: TomTomRoute, b: TomTomRoute) -> bool:

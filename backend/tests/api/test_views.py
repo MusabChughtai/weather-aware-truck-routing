@@ -160,3 +160,47 @@ def test_geocode_returns_results_and_caches(client, session):
 
 def test_geocode_requires_query(client, session):
     assert client.get("/api/geocode", {"q": "a"}).status_code == 400
+
+
+def three_route_session(session):
+    a, b = (CHICAGO["lat"], CHICAGO["lon"]), (DES_MOINES["lat"], DES_MOINES["lon"])
+    session.routing_responses = [[straight_route(a, b), straight_route(a, b, 0.3), straight_route(a, b, -0.3)]] * 3
+
+
+def test_identical_plan_is_served_from_cache(client, session):
+    three_route_session(session)
+    departure = (datetime.now(UTC) + timedelta(hours=2)).replace(minute=0, second=0, microsecond=0)
+    first = post(client, body(departure=(departure + timedelta(minutes=3)).isoformat()))
+    calls_after_first = len(session.requests)
+    second = post(client, body(departure=(departure - timedelta(minutes=5)).isoformat()))  # same quarter hour
+    assert second.status_code == 200
+    assert second.json() == first.json()
+    assert len(session.requests) == calls_after_first  # no outside calls
+    assert first.json()["request"]["departure"] == departure.isoformat()
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"load_lb": 30_001},
+        {"interval_miles": 10},
+        {"destination": {"label": "Elsewhere", "lat": 41.6, "lon": -93.6}},
+    ],
+)
+def test_different_inputs_are_not_served_from_cache(client, session, change):
+    three_route_session(session)
+    departure = (datetime.now(UTC) + timedelta(hours=2)).isoformat()
+    post(client, body(departure=departure))
+    routing_calls = len(session.calls("calculateRoute"))
+    post(client, body(departure=departure, **change))
+    assert len(session.calls("calculateRoute")) == routing_calls + 1
+
+
+@pytest.mark.parametrize(
+    ("given", "expected"),
+    [("08:07:29", "08:00"), ("08:07:30", "08:15"), ("08:52:31", "09:00"), ("23:53:00", "00:00")],
+)
+def test_departure_rounds_to_nearest_quarter_hour(given, expected):
+    rounded = views.round_departure(datetime.fromisoformat(f"2026-12-19T{given}-06:00"))
+    assert rounded.strftime("%H:%M") == expected
+    assert rounded.utcoffset() == timedelta(hours=-6)

@@ -1,4 +1,6 @@
+import json
 from datetime import UTC, datetime
+from pathlib import Path
 
 import pytest
 from django.core.cache import cache
@@ -7,8 +9,9 @@ from routing.clients.http import ExternalServiceError, HttpClient
 from routing.clients.open_meteo import OpenMeteoClient
 from routing.geo import cumulative_m, haversine_m, interpolate_at, offset_point, simplify, slice_path
 from routing.heatmap import corridor_grid
+from routing.risk import RiskLevel, assess_checkpoint
 
-from .fakes import FakeSession
+from .fakes import FakeResponse, FakeSession
 
 NOW = datetime.now(UTC).replace(minute=0, second=0, microsecond=0)
 
@@ -36,8 +39,6 @@ def test_null_forecast_values_mean_no_weather():
 def test_open_meteo_error_reason_is_reported():
     class ErrorSession(FakeSession):
         def get(self, url, params, timeout):
-            from .fakes import FakeResponse
-
             return FakeResponse(400, {"error": True, "reason": "Latitude must be in range"})
 
     with pytest.raises(ExternalServiceError, match="Latitude must be in range"):
@@ -77,3 +78,25 @@ def test_corridor_grid_stays_near_the_route_on_tenth_degree_points():
     assert grid
     assert all(round(lat, 1) == lat and round(lon, 1) == lon for lat, lon in grid)
     assert all(abs(lat - 41.0) <= 1.0 for lat, _ in grid)  # step 0.4, corridor 1.5 steps
+
+
+def test_snowfall_is_inches_of_snow_per_hour_from_a_real_response():
+    """Fixture: a real Open-Meteo response for 46.8,-121.7 (Mount Rainier), trimmed to 6 hours.
+
+    The same hour requested without precipitation_unit returns 4.76 cm of snowfall and
+    6.8 mm of precipitation. 4.76 cm / 2.54 = 1.874 in, so with precipitation_unit=inch
+    `snowfall` is snow depth in inches, not water equivalent (which would be 0.268 in).
+    """
+    fixture = json.loads((Path(__file__).parent / "fixtures" / "open_meteo_snow.json").read_text())
+    assert fixture["hourly_units"]["snowfall"] == "inch"
+
+    class FixtureSession(FakeSession):
+        def get(self, url, params, timeout):
+            return FakeResponse(200, fixture)
+
+    point = (46.8, -121.7)
+    series = OpenMeteoClient(HttpClient(FixtureSession()), cache, NOW).hourly([point])[point]
+    assert series.start == datetime(2026, 12, 19, 1, tzinfo=UTC)
+    weather = series.weather_at(2)  # 2026-12-19T03:00Z
+    assert weather.snow_in_hr == 1.874
+    assert assess_checkpoint(weather, 10_000).level == RiskLevel.HIGH  # 1.0 to < 2.0 in/hr

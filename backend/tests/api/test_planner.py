@@ -7,7 +7,7 @@ from routing.clients.http import HttpClient
 from routing.clients.open_meteo import OpenMeteoClient
 from routing.clients.tomtom import Place, TomTomClient
 from routing.geo import METERS_PER_MILE
-from routing.planner import PlanError, PlanRequest, plan_trip
+from routing.planner import PlanError, PlanRequest, gross_vehicle_weight_kg, plan_trip
 
 from .fakes import FakeSession, straight_route
 
@@ -55,17 +55,32 @@ def test_plan_returns_three_routes_with_checkpoints_and_ranking():
     assert route["segments"][-1]["end_index"] == len(route["geometry"]) - 1
 
 
-def test_truck_mode_and_weight_are_sent_and_reported():
+def test_truck_mode_and_gross_weight_are_sent_and_reported():
     session = FakeSession(routing_responses=[three_routes()])
-    result, _ = run(session, load_lb=44_092)
+    result, _ = run(session, load_lb=20_000)
     _, params = session.calls("calculateRoute")[0]
     assert params["travelMode"] == "truck"
-    assert params["vehicleWeight"] == 20_000  # 44,092 lb in kg
+    assert params["vehicleWeight"] == 24_948  # (20,000 + 35,000) lb in kg
     assert params["maxAlternatives"] == 2
     assert params["report"] == "effectiveSettings"
     settings = result["routes"][0]["effective_settings"]
     assert settings["travelMode"] == "truck"
-    assert settings["vehicleWeight"] == "20000"
+    assert settings["vehicleWeight"] == "24948"
+
+
+@pytest.mark.parametrize(
+    ("load_lb", "expected_kg"),
+    [(1, 15_876), (45_000, 36_287), (45_001, 36_287), (80_000, 36_287)],  # capped at 80,000 lb
+)
+def test_gross_vehicle_weight(load_lb, expected_kg):
+    assert gross_vehicle_weight_kg(load_lb) == expected_kg
+
+
+def test_risk_rules_use_load_not_gross_weight():
+    # 38 mph with a 30,000 lb load: gross is 65,000 lb, but the > 40,000 lb rule must not fire.
+    session = FakeSession(routing_responses=[three_routes()], weather=lambda lat, lon, h: (38.0, 0, 0, 0))
+    result, _ = run(session, load_lb=30_000)
+    assert {c["level"] for c in result["routes"][0]["checkpoints"]} == {"HIGH"}
 
 
 def test_checkpoint_eta_uses_cumulative_route_time():
