@@ -1,0 +1,22 @@
+{
+  "name": "Weather-Aware Truck Routing",
+  "short_name": "Truck Routing",
+  "description": "Compare three truck routes by forecast wind, rain and snow, load weight and travel time.",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#ffffff",
+  "theme_color": "#0d5c75",
+  "categories": ["navigation", "travel", "weather"],
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ],
+  "screenshots": [
+    { "src": "/og-image.png", "sizes": "1200x630", "type": "image/png", "form_factor": "wide", "label": "Routes coloured by weather risk over the 48-hour heatmap" }
+  ]
+}

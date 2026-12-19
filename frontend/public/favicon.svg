@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 112 112" width="112" height="112">
+  <rect width="112" height="112" rx="26" fill="#0d5c75"/>
+  <!-- one winding route, coloured by risk like the app's route lines (Low, Moderate, No Travel) -->
+  <path d="M24 84 C 38 84, 40 62, 56 62 S 74 40, 88 28" fill="none" stroke="#ffffff" stroke-width="12" stroke-linecap="round"/>
+  <path d="M24 84 C 38 84, 40 62, 56 62 S 74 40, 88 28" pathLength="100" fill="none" stroke="#2e7d32" stroke-width="7" stroke-dasharray="45 100"/>
+  <path d="M24 84 C 38 84, 40 62, 56 62 S 74 40, 88 28" pathLength="100" fill="none" stroke="#f9a825" stroke-width="7" stroke-dasharray="0 45 27 100"/>
+  <path d="M24 84 C 38 84, 40 62, 56 62 S 74 40, 88 28" pathLength="100" fill="none" stroke="#6a1b9a" stroke-width="7" stroke-dasharray="0 72 28 100"/>
+  <circle cx="24" cy="84" r="8" fill="#ffffff"/>
+  <circle cx="24" cy="84" r="4" fill="#0d5c75"/>
+  <circle cx="88" cy="28" r="8" fill="#ffffff"/>
+  <circle cx="88" cy="28" r="4" fill="#0d5c75"/>
+</svg>

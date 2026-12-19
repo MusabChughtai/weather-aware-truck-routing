@@ -3,8 +3,42 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 16 16%27%3E%3Ccircle cx=%278%27 cy=%278%27 r=%277%27 fill=%27%230d5c75%27/%3E%3C/svg%3E" />
     <title>Weather-Aware Truck Routing</title>
+    <meta
+      name="description"
+      content="Compare three truck routes by forecast wind, rain and snow at the hour the truck reaches each checkpoint, the load weight and travel time. Get a ranked recommendation, risk-coloured routes and a 48-hour weather risk heatmap."
+    />
+    <meta name="theme-color" content="#0d5c75" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Truck Routing" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+
+    <!-- Link previews (Open Graph, used by Slack, LinkedIn, WhatsApp, iMessage...) -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Weather-Aware Truck Routing" />
+    <meta property="og:title" content="Weather-Aware Truck Routing" />
+    <meta
+      property="og:description"
+      content="Three truck routes ranked by forecast wind, rain and snow, load weight and travel time, with risk-coloured routes and a 48-hour weather risk heatmap."
+    />
+    <meta property="og:url" content="https://weather-aware-truck-routing-livid-two.vercel.app/" />
+    <meta property="og:image" content="https://weather-aware-truck-routing-livid-two.vercel.app/og-image.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Truck routes coloured by weather risk over a heatmap, with a No Travel checkpoint explained" />
+
+    <!-- X / Twitter -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Weather-Aware Truck Routing" />
+    <meta
+      name="twitter:description"
+      content="Three truck routes ranked by forecast wind, rain and snow, load weight and travel time."
+    />
+    <meta name="twitter:image" content="https://weather-aware-truck-routing-livid-two.vercel.app/og-image.png" />
   </head>
   <body>
     <div id="root"></div>
