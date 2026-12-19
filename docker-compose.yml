@@ -1,0 +1,21 @@
+# One-command local run: docker compose up --build, then open http://localhost:8080
+services:
+  backend:
+    build: ./backend
+    env_file: backend/.env # TomTom key and Django settings, read at run time (never copied into the image)
+    environment:
+      PORT: "8000"
+      # Let the Dockerised frontend call the API (and keep the Vite dev server working).
+      CORS_ALLOWED_ORIGINS: "http://localhost:8080,http://localhost:5173"
+    ports:
+      - "8000:8000"
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_API_URL: "http://localhost:8000" # the browser calls the API on the host's port 8000
+    ports:
+      - "8080:80"
+    depends_on:
+      - backend

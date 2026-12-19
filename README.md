@@ -147,6 +147,7 @@ frontend/                      Vite + React 19 + TypeScript (strict) + Material 
     └── api/                   Typed API client
 
 docs/                          Brief, logo, sample responses, screenshots
+docker-compose.yml             Local run of both services with Docker (backend/Dockerfile, frontend/Dockerfile)
 render.yaml                    Render Blueprint for the API
 frontend/vercel.json           Vercel build settings
 ```
@@ -179,6 +180,21 @@ cd frontend
 npm install
 npm run dev                     # http://localhost:5173, proxies /api to port 8000
 ```
+
+### Run with Docker
+
+The only requirement is Docker (with Compose). One command builds and starts both services:
+
+```bash
+cp backend/.env.example backend/.env    # then set TOMTOM_API_KEY
+docker compose up --build               # app: http://localhost:8080, API: http://localhost:8000
+```
+
+Then open http://localhost:8080.
+
+- **Backend:** runs with the same gunicorn command as Render (1 worker, 4 threads, because the cache is in memory). It reads `backend/.env` when it starts, so the key is never copied into an image.
+- **Frontend:** is built with `VITE_API_URL=http://localhost:8000` and served by nginx.
+- **CORS:** the compose file sets `CORS_ALLOWED_ORIGINS` so the API accepts requests from port 8080.
 
 ### Configuration
 
