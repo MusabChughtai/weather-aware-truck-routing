@@ -12,7 +12,9 @@ Enter an origin, a destination, a departure time and the load. The app then:
 
 A 48-hour heatmap shows how the weather risk across the corridor changes after departure.
 
-**Live app:** _link added after the first deploy (see [Deployment](#deployment))_ · API: _same_
+**Live app:** https://weather-aware-truck-routing-livid-two.vercel.app/ · API: https://weather-aware-truck-routing-7bqv.onrender.com/api/health
+
+The API runs on Render's free plan, which sleeps after 15 idle minutes: the first request after a pause can take about a minute while it wakes up.
 
 ![Three Chicago to Denver routes with numbered labels, checkpoints and the 48-hour heatmap](docs/screenshots/4-heatmap.png)
 
